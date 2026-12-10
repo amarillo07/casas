@@ -704,5 +704,22 @@ window.addEventListener('hashchange', route);
   });
   syncNow();
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => { });
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => { });
+  // Actualización automática: busca versión nueva al abrir y al volver a la app; si llega, recarga sola.
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+      const check = () => reg.update().catch(() => { });
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+      window.addEventListener('online', check);
+      setInterval(check, 30 * 60000);
+    }).catch(() => { });
+    let recargado = false;
+    const recargar = () => {
+      if (recargado) return;
+      const h = location.hash;
+      if (h.startsWith('#/nueva') || h.startsWith('#/editar')) { window.addEventListener('hashchange', recargar, { once: true }); return; } // no perder lo que estás escribiendo
+      recargado = true; location.reload();
+    };
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) recargar(); });
+  }
 })();
