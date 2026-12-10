@@ -1,4 +1,4 @@
-# Nido · Nuestra búsqueda
+# Casas · Nuestra búsqueda
 
 App personal (PWA) para guardar las **casas en renta** y **terrenos en venta** que vamos viendo en distintos estados de México.
 
@@ -6,7 +6,7 @@ App personal (PWA) para guardar las **casas en renta** y **terrenos en venta** q
 - Ficha con **fotos**, **link al anuncio**, contacto (llamar / WhatsApp), características y **mapa**.
 - Funciona **sin internet** (todo se guarda en el teléfono con IndexedDB). El mapa de fondo necesita señal la primera vez.
 - **Costo: $0 MXN.** Sin cuentas ni servidores; se publica gratis con GitHub Pages.
-- Se comparte entre teléfonos con un archivo (Compartir → Enviar / Importar).
+- **Sincronización automática** entre los dos teléfonos usando un repositorio privado de GitHub como nube gratuita (más respaldo en archivo).
 
 ## Instalar en el teléfono
 - **iPhone (Safari):** abre el link → botón Compartir → *Agregar a inicio*.

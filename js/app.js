@@ -491,7 +491,7 @@ async function exportar(conFotos) {
   const name = `nido-${new Date().toISOString().slice(0, 10)}.json`;
   const file = new File([JSON.stringify(data)], name, { type: 'application/json' });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: 'Nido: nuestras casas', text: 'Ábrelo en Nido → Compartir → Importar' }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    try { await navigator.share({ files: [file], title: 'Nuestras casas', text: 'Ábrelo en la app Casas → Sincronizar → Importar' }); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
   const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
@@ -499,8 +499,8 @@ async function exportar(conFotos) {
 }
 async function importar(file) {
   let data;
-  try { data = JSON.parse(await file.text()); } catch { return toast('Ese archivo no es de Nido', 'info'); }
-  if (data.app !== 'nido' || !Array.isArray(data.props)) return toast('Ese archivo no es de Nido', 'info');
+  try { data = JSON.parse(await file.text()); } catch { return toast('Ese archivo no es de la app Casas', 'info'); }
+  if (data.app !== 'nido' || !Array.isArray(data.props)) return toast('Ese archivo no es de la app Casas', 'info');
   let nuevas = 0, act = 0;
   for (const ph of data.fotos || []) { if (!(await db.getPhoto(ph.id))) await db.putPhoto({ id: ph.id, prop: ph.prop, blob: await unb64(ph.data) }); }
   for (const p of data.props) {
@@ -575,8 +575,8 @@ async function viewShare() {
     $('#now').onclick = async () => { const r = await syncNow(); await load(); toast(sync.status === 'ok' ? (r.cambios ? `${r.cambios} cambios recibidos` : 'Todo al día') : syncTxt(), sync.status === 'ok' ? 'cloud-check' : 'info'); };
     $('#invite').onclick = async () => {
       const url = linkEnlace(cfg);
-      const text = 'Abre este link en Safari para enlazar Nido (es privado, no lo compartas con nadie más):';
-      try { if (navigator.share) await navigator.share({ title: 'Enlazar Nido', text, url }); else { await navigator.clipboard.writeText(url); toast('Link copiado'); } } catch { }
+      const text = 'Abre este link en Safari para enlazar la app Casas (es privado, no lo compartas con nadie más):';
+      try { if (navigator.share) await navigator.share({ title: 'Enlazar la app Casas', text, url }); else { await navigator.clipboard.writeText(url); toast('Link copiado'); } } catch { }
     };
     $('#unlink').onclick = async () => { if (!confirm('¿Dejar de sincronizar este teléfono? Las casas se quedan guardadas aquí.')) return; await setConfig(null); sync.status = 'off'; viewShare(); };
   } else {

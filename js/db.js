@@ -1,5 +1,5 @@
 // IndexedDB: propiedades + fotos (blobs) + meta. Todo vive en el teléfono.
-const DB_NAME = 'nido', DB_VER = 2;
+const DB_NAME = 'nido-casas', DB_VER = 2;
 let dbp;
 function open() {
   if (dbp) return dbp;

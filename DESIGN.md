@@ -1,4 +1,4 @@
-# Nido · Design
+# Casas · Design
 
 - **Ground** #EDEFF1 (cool pale gray), second layer #E3E6E9. **Cards** white, radius 28/22/16/12, shadow `0 6px 18px -8px rgb(21 23 27/.16)`.
 - **Ink** #15171B for primary pills, active chips, prices, active nav. Secondary text #4A4F57 / #6B717A.
