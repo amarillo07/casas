@@ -1,4 +1,5 @@
-import { db, uid } from './db.js';
+import { db, uid, onLocalChange } from './db.js';
+import { state as sync, onSync, syncNow, syncSoon, initSync, getConfig, setConfig, test as testSync, linkEnlace, leerEnlace } from './sync.js';
 import { ESTADOS, estadoCentro, portal, mxn, corto, coordsDe, waLink } from './mx.js';
 
 /* ---------------- utilidades ---------------- */
@@ -100,7 +101,7 @@ function card(p) {
 async function toggleFav(id) {
   const p = props.find(x => x.id === id); if (!p) return;
   p.fav = !p.fav; p.updatedAt = Date.now();
-  await db.putProp(p);
+  await db.saveProp(p);
   return p.fav;
 }
 app.addEventListener('click', async e => {
@@ -123,7 +124,7 @@ function viewHome() {
   app.innerHTML = `<div class="screen fade-in">
     <header class="top"><div><h1>Nuestra búsqueda</h1>
       <p>${props.length ? `${props.length} ${props.length === 1 ? 'lugar' : 'lugares'} en ${nEst} ${nEst === 1 ? 'estado' : 'estados'}` : 'Casas en renta y terrenos que vamos viendo'}</p></div>
-</header>
+      <a class="round syncbtn" href="#/compartir" id="syncbtn" aria-label="Sincronización">${syncIcon()}</a></header>
     ${props.length ? `
     <div class="searchrow">
       <label class="search">${ic('search')}<span class="sr">Buscar</span><input id="q" type="search" placeholder="Buscar colonia, ciudad, nota…" value="${esc(F.q)}" autocomplete="off"></label>
@@ -274,7 +275,7 @@ async function viewDetail(id) {
   if (fotos.length > 1) tr.addEventListener('scroll', () => { const i = Math.round(tr.scrollLeft / tr.clientWidth); $$('.gdots i').forEach((d, k) => d.classList.toggle('on', k === i)); }, { passive: true });
   if (fotos.length) tr.addEventListener('click', e => { const im = e.target.closest('img'); if (im) viewer(fotos, +im.dataset.i); });
   $$('[data-st]').forEach(b => b.onclick = async () => {
-    p.estatus = b.dataset.st; p.updatedAt = Date.now(); await db.putProp(p);
+    p.estatus = b.dataset.st; p.updatedAt = Date.now(); await db.saveProp(p);
     $$('[data-st]').forEach(x => x.setAttribute('aria-pressed', x === b)); toast(estatusTxt(p.estatus));
   });
   $('#share').onclick = async () => {
@@ -459,8 +460,7 @@ async function viewForm(id) {
   // eliminar
   if (orig) $('#del').onclick = async () => {
     if (!confirm('¿Eliminar esta ficha y sus fotos? No se puede deshacer.')) return;
-    for (const ph of orig.fotos || []) await db.delPhoto(ph);
-    await db.delProp(p.id); await load(); toast('Ficha eliminada', 'trash-2'); location.hash = '#/';
+    await db.removeProp(orig); await load(); toast('Ficha eliminada', 'trash-2'); location.hash = '#/';
   };
 
   // guardar
@@ -475,7 +475,8 @@ async function viewForm(id) {
     if (!p.titulo) p.titulo = p.tipo === 'casa' ? `Casa${p.ciudad ? ' en ' + p.ciudad : ''}` : `Terreno${p.ciudad ? ' en ' + p.ciudad : ''}`;
     for (const [pid, blob] of nuevas) await db.putPhoto({ id: pid, prop: p.id, blob });
     for (const pid of quitadas) await db.delPhoto(pid);
-    await db.putProp(p); await load();
+    await db.queueDelete(quitadas.map(x => `fotos/${x}.jpg`));
+    await db.saveProp(p); await load();
     toast(orig ? 'Cambios guardados' : 'Propiedad guardada');
     location.hash = '#/p/' + p.id;
   };
@@ -504,43 +505,103 @@ async function importar(file) {
   for (const ph of data.fotos || []) { if (!(await db.getPhoto(ph.id))) await db.putPhoto({ id: ph.id, prop: ph.prop, blob: await unb64(ph.data) }); }
   for (const p of data.props) {
     const ex = await db.getProp(p.id);
-    if (!ex) { await db.putProp(p); nuevas++; }
-    else if ((p.updatedAt || 0) > (ex.updatedAt || 0)) { await db.putProp(p); act++; }
+    const { _sha, _dirty, ...limpio } = p;
+    if (!ex) { await db.saveProp(limpio); nuevas++; }
+    else if ((p.updatedAt || 0) > (ex.updatedAt || 0)) { await db.saveProp({ ...limpio, _sha: ex._sha }); act++; }
   }
   await load();
   toast(`${nuevas} nuevas, ${act} actualizadas`);
+}
+function syncIcon() {
+  return { off: ic('cloud-off'), offline: ic('cloud-off'), syncing: ic('refresh-cw', 'spin'), ok: ic('cloud-check'), error: ic('cloud-off', 'warn') }[sync.status] || ic('cloud');
+}
+function hace(t) {
+  if (!t) return 'nunca';
+  const m = Math.round((Date.now() - t) / 60000);
+  return m < 1 ? 'hace un momento' : m < 60 ? `hace ${m} min` : new Date(t).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+}
+function syncTxt() {
+  return { off: 'Sin conectar', offline: 'Sin internet: se sincroniza al volver la señal', syncing: 'Sincronizando…', ok: `Sincronizado ${hace(sync.last)}`, error: sync.error || 'Error al sincronizar' }[sync.status];
 }
 async function viewShare() {
   let uso = '';
   try { const e = await navigator.storage.estimate(); uso = `${(e.usage / 1048576).toFixed(1)} MB`; } catch { }
   const nf = (await db.allPhotos()).length;
+  const cfg = await getConfig();
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   app.innerHTML = `<div class="screen fade-in">
-    <header class="top"><div><h1>Compartir y respaldo</h1><p>Pasen sus casas de un teléfono al otro.</p></div></header>
+    <header class="top"><div><h1>Sincronizar</h1><p>Las mismas casas en los dos teléfonos.</p></div></header>
+    ${cfg?.token ? `
+    <div class="panel syncpanel" id="syncpanel">
+      <span class="ico ${sync.status}">${syncIcon()}</span>
+      <span class="t"><b>${sync.status === 'error' ? 'No se pudo sincronizar' : 'Sincronización automática'}</b><span id="synctxt">${esc(syncTxt())}</span></span>
+      <button class="round" id="now" aria-label="Sincronizar ahora">${ic('refresh-cw')}</button>
+    </div>
+    <div class="list">
+      <button id="invite"><span class="ico">${ic('share-2')}</span><span class="t"><b>Enlazar el teléfono de mi pareja</b><span>Mándale un link por WhatsApp y queda conectado</span></span>${ic('chevron-right')}</button>
+      <button id="unlink"><span class="ico">${ic('cloud-off')}</span><span class="t"><b>Desconectar este teléfono</b><span>Las casas se quedan aquí, solo deja de sincronizar</span></span>${ic('chevron-right')}</button>
+    </div>` : `
+    <form class="fcard" id="cfgform"><h2>${ic('cloud')}Conectar la nube gratuita</h2>
+      <p class="prose" style="margin:0 0 14px">Sus casas y fotos se guardan en un repositorio <b>privado</b> de tu GitHub. Es gratis, sin anuncios y nadie más lo ve.</p>
+      <label class="field"><span>Repositorio de datos</span><input class="inp" name="repo" placeholder="usuario/nido-datos" value="amarillo07/nido-datos" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
+      <label class="field"><span>Token de acceso</span><input class="inp" name="token" type="password" placeholder="github_pat_…" autocomplete="off" spellcheck="false"></label>
+      <p class="hint" id="cfgmsg"></p>
+      <button class="btn primary block" style="margin-top:6px">${ic('key-round', 'sm')}Conectar</button>
+      <details class="prose" style="margin-top:14px"><summary><b>¿Cómo saco el token?</b></summary>
+        <ol><li>Crea un repo <b>privado</b> llamado <i>nido-datos</i> en GitHub.</li>
+        <li>Ve a <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub → Fine-grained token</a>.</li>
+        <li>Expiración: la más larga. <i>Only select repositories</i> → <b>nido-datos</b>.</li>
+        <li>Permisos → <b>Contents: Read and write</b>. Genera y pégalo aquí.</li></ol>
+        <p>Tu pareja no necesita GitHub: le mandas el link de enlace desde aquí.</p></details>
+    </form>`}
     <div class="storage">
       <div class="stat">${ic('house')}<b>${props.length}</b><span>Fichas</span></div>
       <div class="stat">${ic('camera')}<b>${nf}</b><span>Fotos</span></div>
-      <div class="stat">${ic('layers-2')}<b>${uso || '—'}</b><span>Espacio</span></div>
+      <div class="stat">${ic('layers-2')}<b>${uso || '—'}</b><span>En el teléfono</span></div>
     </div>
     <div class="list">
-      <button id="exp">${`<span class="ico">${ic('share-2')}</span>`}<span class="t"><b>Enviar todo con fotos</b><span>Crea un archivo para mandarlo por WhatsApp o guardarlo</span></span>${ic('chevron-right')}</button>
-      <button id="exp2"><span class="ico">${ic('download')}</span><span class="t"><b>Enviar sin fotos</b><span>Archivo ligero, solo datos y ubicaciones</span></span>${ic('chevron-right')}</button>
-      <label><span class="ico">${ic('upload')}</span><span class="t"><b>Importar archivo</b><span>Suma las casas de tu pareja sin borrar las tuyas</span></span>${ic('chevron-right')}<input type="file" accept="application/json,.json" class="sr" id="imp"></label>
-    </div>
-    <div class="fcard prose"><h2>${ic('info')}Cómo se comparte</h2>
-      <ol><li>En el teléfono que tiene casas nuevas: <b>Enviar todo con fotos</b> y mándalo por WhatsApp.</li>
-      <li>En el otro teléfono: descarga el archivo y toca <b>Importar archivo</b>.</li>
-      <li>Si una casa se editó en los dos, se queda la versión más reciente.</li></ol>
+      <button id="exp"><span class="ico">${ic('download')}</span><span class="t"><b>Respaldo en archivo</b><span>Descarga todo con fotos, por si acaso</span></span>${ic('chevron-right')}</button>
+      <label><span class="ico">${ic('upload')}</span><span class="t"><b>Importar archivo</b><span>Suma un respaldo sin borrar lo que ya tienes</span></span>${ic('chevron-right')}<input type="file" accept="application/json,.json" class="sr" id="imp"></label>
     </div>
     ${standalone ? '' : `<div class="fcard prose"><h2>${ic('plus')}Instálala en tu pantalla de inicio</h2>
       <p style="margin:0 0 6px"><b>iPhone (Safari):</b> botón Compartir → <i>Agregar a inicio</i>.</p>
       <p style="margin:0"><b>Android (Chrome):</b> menú ⋮ → <i>Instalar app</i>.</p>
       <p class="hint">Instalada funciona sin internet y el iPhone no borra sus datos.</p></div>`}
-    <p class="meta">Todo se guarda solo en este teléfono. No hay cuentas ni servidores.</p>
+    <p class="meta">Sin internet todo sigue funcionando; los cambios se suben solos cuando regresa la señal.</p>
   </div>`;
   $('#exp').onclick = () => exportar(true);
-  $('#exp2').onclick = () => exportar(false);
   $('#imp').onchange = async e => { if (e.target.files[0]) { await importar(e.target.files[0]); viewShare(); } };
+  if (cfg?.token) {
+    $('#now').onclick = async () => { const r = await syncNow(); await load(); toast(sync.status === 'ok' ? (r.cambios ? `${r.cambios} cambios recibidos` : 'Todo al día') : syncTxt(), sync.status === 'ok' ? 'cloud-check' : 'info'); };
+    $('#invite').onclick = async () => {
+      const url = linkEnlace(cfg);
+      const text = 'Abre este link en Safari para enlazar Nido (es privado, no lo compartas con nadie más):';
+      try { if (navigator.share) await navigator.share({ title: 'Enlazar Nido', text, url }); else { await navigator.clipboard.writeText(url); toast('Link copiado'); } } catch { }
+    };
+    $('#unlink').onclick = async () => { if (!confirm('¿Dejar de sincronizar este teléfono? Las casas se quedan guardadas aquí.')) return; await setConfig(null); sync.status = 'off'; viewShare(); };
+  } else {
+    $('#cfgform').onsubmit = async e => {
+      e.preventDefault();
+      const fd = new FormData(e.target), msg = $('#cfgmsg');
+      const c = { repo: String(fd.get('repo')).trim().replace(/^https?:\/\/github\.com\//, '').replace(/\/$/, ''), token: String(fd.get('token')).trim() };
+      if (!/^[\w.-]+\/[\w.-]+$/.test(c.repo) || !c.token) { msg.className = 'hint'; msg.textContent = 'Escribe el repositorio como usuario/nombre y pega el token.'; return; }
+      await conectar(c, msg);
+    };
+  }
+}
+async function conectar(c, msg) {
+  if (msg) { msg.className = 'hint'; msg.textContent = 'Revisando acceso…'; }
+  try {
+    c.branch = await testSync(c);
+    await setConfig(c);
+    toast('Conectado. Sincronizando…', 'cloud');
+    await syncNow(); await load();
+    return true;
+  } catch (e) {
+    const t = e.status === 401 ? 'El token no es válido.' : e.status === 404 ? 'No encuentro ese repositorio o el token no tiene acceso a él.' : e.message;
+    if (msg) { msg.className = 'hint'; msg.style.color = 'var(--danger)'; msg.textContent = t; } else toast(t, 'info');
+    return false;
+  }
 }
 
 /* ---------------- router ---------------- */
@@ -551,12 +612,20 @@ async function route() {
   const [, a, b] = h.split('/');
   const key = !a ? 'home' : a;
   $$('#nav a').forEach(x => x.dataset.r === key ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current'));
-  $('#nav').hidden = a === 'p' || a === 'editar' || a === 'nueva';
+  $('#nav').hidden = a === 'p' || a === 'editar' || a === 'nueva' || a === 'enlazar';
   if (a === 'p') return viewDetail(b);
   if (a === 'nueva') return viewForm();
   if (a === 'editar') return viewForm(b);
   if (a === 'mapa') return viewMap();
   if (a === 'compartir') return viewShare();
+  if (a === 'enlazar') {
+    const c = leerEnlace(b);
+    history.replaceState(null, '', location.pathname + '#/compartir');
+    if (!c) { toast('Ese link de enlace no es válido', 'info'); return viewShare(); }
+    app.innerHTML = `<div class="screen"><div class="empty"><div class="art">${ic('refresh-cw', 'spin')}</div><h2>Enlazando con tu pareja…</h2><p>Bajando las casas y sus fotos. Puede tardar un poco la primera vez.</p></div></div>`;
+    const ok = await conectar(c);
+    return ok ? (location.hash = '#/') : viewShare();
+  }
   window.scrollTo(0, 0);
   viewHome();
 }
@@ -564,7 +633,21 @@ window.addEventListener('hashchange', route);
 
 (async () => {
   await load();
+  await initSync();
   route();
+  onLocalChange(() => syncSoon());
+  onSync(async st => {
+    const b = $('#syncbtn'); if (b) b.innerHTML = syncIcon();
+    const t = $('#synctxt'); if (t) t.textContent = syncTxt();
+    const pi = $('#syncpanel .ico'); if (pi) { pi.className = 'ico ' + st.status; pi.innerHTML = syncIcon(); }
+    if (st.status === 'ok' || st.status === 'error') {
+      const antes = JSON.stringify(props.map(p => [p.id, p.updatedAt]));
+      await load();
+      const h = location.hash;
+      if (JSON.stringify(props.map(p => [p.id, p.updatedAt])) !== antes && (h === '' || h === '#/' || h === '#/mapa')) route();
+    }
+  });
+  syncNow();
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => { });
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => { });
 })();
