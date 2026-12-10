@@ -543,14 +543,14 @@ async function viewShare() {
     </div>` : `
     <form class="fcard" id="cfgform"><h2>${ic('cloud')}Conectar la nube gratuita</h2>
       <p class="prose" style="margin:0 0 14px">Sus casas y fotos se guardan en un repositorio <b>privado</b> de tu GitHub. Es gratis, sin anuncios y nadie más lo ve.</p>
-      <label class="field"><span>Repositorio de datos</span><input class="inp" name="repo" placeholder="usuario/nido-datos" value="amarillo07/nido-datos" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
+      <label class="field"><span>Repositorio de datos</span><input class="inp" name="repo" placeholder="usuario/casas-datos" value="amarillo07/casas-datos" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
       <label class="field"><span>Token de acceso</span><input class="inp" name="token" type="password" placeholder="github_pat_…" autocomplete="off" spellcheck="false"></label>
       <p class="hint" id="cfgmsg"></p>
       <button class="btn primary block" style="margin-top:6px">${ic('key-round', 'sm')}Conectar</button>
       <details class="prose" style="margin-top:14px"><summary><b>¿Cómo saco el token?</b></summary>
-        <ol><li>Crea un repo <b>privado</b> llamado <i>nido-datos</i> en GitHub.</li>
+        <ol><li>Crea un repo <b>privado</b> llamado <i>casas-datos</i> en GitHub.</li>
         <li>Ve a <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub → Fine-grained token</a>.</li>
-        <li>Expiración: la más larga. <i>Only select repositories</i> → <b>nido-datos</b>.</li>
+        <li>Expiración: la más larga. <i>Only select repositories</i> → <b>casas-datos</b>.</li>
         <li>Permisos → <b>Contents: Read and write</b>. Genera y pégalo aquí.</li></ol>
         <p>Tu pareja no necesita GitHub: le mandas el link de enlace desde aquí.</p></details>
     </form>`}
