@@ -7,7 +7,7 @@
   --card:#fff;
   --ink:#15171b;
   --ink-2:#4a4f57;
-  --ink-3:#6b717a;
+  --ink-3:#5d636b;
   --line:#e2e5e8;
   --accent:#ddf46a;
   --accent-ink:#2b3300;
@@ -292,3 +292,18 @@ dialog.viewer::backdrop{background:#000}
 details summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:6px}
 details summary::-webkit-details-marker{display:none}
 details[open] summary{margin-bottom:6px}
+
+/* v2: jerarquía de tarjeta — el precio manda */
+.pbody{padding:14px 10px 8px}
+.pcard .price{font-size:1.375rem;letter-spacing:-.02em;line-height:1.1;display:flex;align-items:baseline;gap:4px}
+.pcard .price small{font-size:.875rem}
+.pcard .ptitle{font-size:1rem;font-weight:600;margin-top:6px;-webkit-line-clamp:1;color:var(--ink)}
+.pcard .ploc{margin-top:2px}
+.badge.st{top:auto;bottom:10px;left:10px;background:var(--ink);color:#fff}
+.subrow{display:flex;gap:8px;margin-top:10px;overflow-x:auto;scrollbar-width:none}
+.subrow:empty{display:none}
+.mini{flex:none;display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 13px;border-radius:999px;border:1px solid var(--line);background:transparent;font-size:.875rem;font-weight:500;color:var(--ink-2)}
+.mini[aria-pressed="true"]{background:var(--card);border-color:var(--ink);color:var(--ink)}
+.pin.venta div{background:#fff;color:var(--ink);box-shadow:0 0 0 1.5px var(--ink),0 4px 10px rgb(21 23 27 / .25)}
+.pin .icon{width:12px;height:12px;fill:currentColor}
+.dhead .ptitle{display:none}

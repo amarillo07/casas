@@ -1,5 +1,5 @@
 // Service worker: la app funciona sin internet; el mapa se guarda en caché conforme se ve.
-const V = 'nido-casas-v2';
+const V = 'nido-casas-v3';
 const SHELL = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/db.js', 'js/mx.js', 'js/sync.js', 'manifest.webmanifest',
   'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css', 'fonts/figtree-latin-wght-normal.woff2', 'fonts/figtree-latin-ext-wght-normal.woff2',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];

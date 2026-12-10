@@ -8,7 +8,11 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ic = (n, c = '') => `<svg class="icon ${c}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 const app = $('#app');
-const TIPOS = { casa: 'Casa en renta', terreno: 'Terreno en venta' };
+const norm = p => { if (p.tipo === 'casa') p.tipo = 'renta'; if (p.tipo !== 'terreno' && !p.subtipo) p.subtipo = 'casa'; return p; };
+const nombreTipo = p => p.tipo === 'terreno' ? 'Terreno en venta' : `${p.subtipo === 'depa' ? 'Depa' : 'Casa'} en ${p.tipo === 'renta' ? 'renta' : 'venta'}`;
+const iconoTipo = p => p.tipo === 'terreno' ? 'land-plot' : p.subtipo === 'depa' ? 'building-2' : 'house';
+const CREDITO = { si: 'Acepta crédito', no: 'Solo contado', '?': 'Crédito: preguntar' };
+const ESTRENO = { nueva: 'A estrenar', usada: 'Usada' };
 const ESTATUS = [['por-ver', 'Por ver'], ['contactada', 'Contactamos'], ['visitada', 'Ya la visitamos'], ['descartada', 'Descartada']];
 const estatusTxt = v => (ESTATUS.find(e => e[0] === v) || ESTATUS[0])[1];
 const MASC = { si: 'Acepta mascotas', no: 'Sin mascotas', '?': 'Mascotas: preguntar' };
@@ -18,7 +22,7 @@ const ATTR = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap
 
 let props = [];
 const urls = new Map(); // photoId -> objectURL
-const F = { estado: 'todos', tipo: 'todo', q: '', min: '', max: '', rec: 0, mascotas: false, amueblada: false, fav: false, descartadas: false, orden: 'reciente' };
+const F = { estado: 'todos', tipo: 'todo', sub: 'todo', q: '', min: '', max: '', rec: 0, mascotas: false, amueblada: false, fav: false, descartadas: false, orden: 'reciente' };
 let mapa = null;
 
 function toast(msg, icon = 'check') {
@@ -43,12 +47,12 @@ async function hydrateImgs(root = app) {
     if (u) img.src = u; else img.replaceWith(Object.assign(document.createElement('div'), { className: 'noimg', innerHTML: ic('house') }));
   }
 }
-const unidad = p => p.tipo === 'casa' ? '<small>/mes</small>' : '';
+const unidad = p => p.tipo === 'renta' ? '<small>/mes</small>' : '';
 const lugar = p => [p.ciudad, p.estado].filter(Boolean).join(', ') || 'Sin ubicación';
 const num = v => { const n = parseInt(String(v).replace(/\D/g, ''), 10); return isNaN(n) ? null : n; };
 
 /* ---------------- datos ---------------- */
-async function load() { props = (await db.allProps()).sort((a, b) => b.createdAt - a.createdAt); }
+async function load() { props = (await db.allProps()).map(norm).sort((a, b) => b.createdAt - a.createdAt); }
 
 function filtrar() {
   const q = F.q.trim().toLowerCase();
@@ -56,10 +60,11 @@ function filtrar() {
   let r = props.filter(p =>
     (F.estado === 'todos' || p.estado === F.estado) &&
     (F.tipo === 'todo' || p.tipo === F.tipo) &&
+    (F.sub === 'todo' || p.tipo === 'terreno' || p.subtipo === F.sub) &&
     (!q || [p.titulo, p.ciudad, p.estado, p.notas, p.contactoNombre].join(' ').toLowerCase().includes(q)) &&
     (min == null || (p.precio || 0) >= min) &&
     (max == null || (p.precio || 0) <= max) &&
-    (!F.rec || p.tipo !== 'casa' || (p.recamaras || 0) >= F.rec) &&
+    (!F.rec || p.tipo === 'terreno' || (p.recamaras || 0) >= F.rec) &&
     (!F.mascotas || p.mascotas === 'si') &&
     (!F.amueblada || p.amueblada === 'si' || p.amueblada === 'semi') &&
     (!F.fav || p.fav) &&
@@ -72,11 +77,16 @@ const filtrosActivos = () => !!(F.min || F.max || F.rec || F.mascotas || F.amueb
 /* ---------------- tarjeta ---------------- */
 function specs(p) {
   const s = [];
-  if (p.tipo === 'casa') {
+  if (p.tipo !== 'terreno') {
     if (p.recamaras) s.push(['bed-double', `${p.recamaras} rec`]);
     if (p.banos) s.push(['bath', `${p.banos} baño${p.banos > 1 ? 's' : ''}`]);
-    if (p.mascotas === 'si') s.push(['paw-print', 'Mascotas']);
-    if (p.amueblada === 'si' || p.amueblada === 'semi') s.push(['sofa', p.amueblada === 'si' ? 'Amueblada' : 'Semi']);
+    if (p.tipo === 'renta') {
+      if (p.mascotas === 'si') s.push(['paw-print', 'Mascotas']);
+      if (p.amueblada === 'si' || p.amueblada === 'semi') s.push(['sofa', p.amueblada === 'si' ? 'Amueblada' : 'Semi']);
+    } else {
+      if (p.estreno === 'nueva') s.push(['sparkles', 'A estrenar']);
+      if (p.credito === 'si') s.push(['hand-coins', 'Crédito']);
+    }
     if (p.m2c) s.push(['maximize', `${p.m2c} m²`]);
   } else {
     if (p.m2t) s.push(['land-plot', `${p.m2t.toLocaleString('es-MX')} m²`]);
@@ -86,15 +96,18 @@ function specs(p) {
 }
 function card(p) {
   const n = (p.fotos || []).length;
+  const st = p.estatus && p.estatus !== 'por-ver';
   return `<a class="pcard${p.estatus === 'descartada' ? ' dim' : ''}" href="#/p/${p.id}">
-    <div class="pphoto">${n ? `<img data-ph="${p.fotos[0]}" alt="" loading="lazy">` : `<div class="noimg">${ic(p.tipo === 'casa' ? 'house' : 'land-plot')}</div>`}
-      <span class="badge">${ic(p.tipo === 'casa' ? 'house' : 'land-plot', 'sm')}${p.tipo === 'casa' ? 'Renta' : 'Terreno'}</span>
+    <div class="pphoto">${n ? `<img data-ph="${p.fotos[0]}" alt="" loading="lazy">` : `<div class="noimg">${ic(iconoTipo(p))}</div>`}
+      <span class="badge">${ic(iconoTipo(p), 'sm')}${nombreTipo(p)}</span>
+      ${st ? `<span class="badge st">${esc(estatusTxt(p.estatus))}</span>` : ''}
       ${n > 1 ? `<span class="pcount">${ic('camera', 'sm')}${n}</span>` : ''}
     </div>
     <button class="round fav${p.fav ? ' fav-on' : ''}" data-fav="${p.id}" aria-label="${p.fav ? 'Quitar de favoritas' : 'Marcar favorita'}" aria-pressed="${!!p.fav}">${ic('heart')}</button>
     <div class="pbody">
-      <div class="prow"><h3 class="ptitle">${esc(p.titulo || TIPOS[p.tipo])}</h3><div class="price">${p.precio ? mxn(p.precio) : '—'}${unidad(p)}</div></div>
-      <div class="ploc">${ic('map-pin', 'sm')}<span>${esc(lugar(p))}</span>${p.estatus && p.estatus !== 'por-ver' ? `<span>· ${esc(estatusTxt(p.estatus))}</span>` : ''}</div>
+      <div class="price">${p.precio ? mxn(p.precio) : 'Precio por confirmar'}${p.precio ? unidad(p) : ''}</div>
+      <h3 class="ptitle">${esc(p.titulo || nombreTipo(p))}</h3>
+      <div class="ploc">${ic('map-pin', 'sm')}<span>${esc(lugar(p))}</span></div>
       <div class="specs">${specs(p)}</div>
     </div></a>`;
 }
@@ -135,8 +148,9 @@ function viewHome() {
       ${estados.map(([e, n]) => `<button class="chip" data-est="${esc(e)}" aria-pressed="${F.estado === e}">${esc(e)} <span class="count">${n}</span></button>`).join('')}
     </div>
     <div class="seg" role="group" aria-label="Tipo" style="margin-top:12px">
-      ${[['todo', 'Todo', ''], ['casa', 'Casas', 'house'], ['terreno', 'Terrenos', 'land-plot']].map(([v, t, i]) => `<button data-tipo="${v}" aria-pressed="${F.tipo === v}">${i ? ic(i, 'sm') : ''}${t}</button>`).join('')}
+      ${[['todo', 'Todo'], ['renta', 'Renta'], ['venta', 'Venta'], ['terreno', 'Terrenos']].map(([v, t]) => `<button data-tipo="${v}" aria-pressed="${F.tipo === v}">${t}</button>`).join('')}
     </div>
+    <div class="subrow" id="subrow"></div>
     <div class="listbar"><span id="nres" class="prose"></span>
       <button class="sortbtn" id="sort">${ic('arrow-up-down', 'sm')}<span>${{ reciente: 'Más recientes', barato: 'Menor precio', caro: 'Mayor precio' }[F.orden]}</span></button></div>
     <div id="list"></div>` : `
@@ -151,7 +165,14 @@ function viewHome() {
   renderList();
   $('#q').addEventListener('input', e => { F.q = e.target.value; renderList(); });
   $$('[data-est]').forEach(b => b.onclick = () => { F.estado = b.dataset.est; $$('[data-est]').forEach(x => x.setAttribute('aria-pressed', x === b)); renderList(); });
-  $$('[data-tipo]').forEach(b => b.onclick = () => { F.tipo = b.dataset.tipo; $$('[data-tipo]').forEach(x => x.setAttribute('aria-pressed', x === b)); renderList(); });
+  const subrow = () => {
+    const show = F.tipo === 'renta' || F.tipo === 'venta';
+    if (!show) F.sub = 'todo';
+    $('#subrow').innerHTML = show ? [['todo', 'Casas y depas', ''], ['casa', 'Casas', 'house'], ['depa', 'Depas', 'building-2']].map(([v, t, i]) => `<button class="mini" data-sub="${v}" aria-pressed="${F.sub === v}">${i ? ic(i, 'sm') : ''}${t}</button>`).join('') : '';
+    $$('[data-sub]').forEach(b => b.onclick = () => { F.sub = b.dataset.sub; subrow(); renderList(); });
+  };
+  subrow();
+  $$('[data-tipo]').forEach(b => b.onclick = () => { F.tipo = b.dataset.tipo; $$('[data-tipo]').forEach(x => x.setAttribute('aria-pressed', x === b)); subrow(); renderList(); });
   $('#sort').onclick = () => { F.orden = { reciente: 'barato', barato: 'caro', caro: 'reciente' }[F.orden]; viewHome(); };
   $('#fbtn').onclick = openFilters;
 }
@@ -161,7 +182,7 @@ function renderList() {
   const list = $('#list');
   if (!r.length) {
     list.innerHTML = `<div class="empty"><div class="art">${ic('search')}</div><h2>Nada con estos filtros</h2><p>Prueben otro rango de precio u otro estado.</p><button class="btn soft" id="clr">Quitar filtros</button></div>`;
-    $('#clr').onclick = () => { Object.assign(F, { q: '', min: '', max: '', rec: 0, mascotas: false, amueblada: false, fav: false, tipo: 'todo', estado: 'todos' }); viewHome(); };
+    $('#clr').onclick = () => { Object.assign(F, { q: '', min: '', max: '', rec: 0, mascotas: false, amueblada: false, fav: false, tipo: 'todo', sub: 'todo', estado: 'todos' }); viewHome(); };
     return;
   }
   if (F.estado === 'todos') {
@@ -184,7 +205,7 @@ function openFilters() {
         <label class="field"><span>Mínimo</span><div class="prefix"><i>$</i><input class="inp" name="min" inputmode="numeric" placeholder="0" value="${F.min ? num(F.min).toLocaleString('es-MX') : ''}"></div></label>
         <label class="field"><span>Máximo</span><div class="prefix"><i>$</i><input class="inp" name="max" inputmode="numeric" placeholder="Sin límite" value="${F.max ? num(F.max).toLocaleString('es-MX') : ''}"></div></label>
       </div>
-      <div class="chips" style="margin:12px 0 0;padding:0">${[[0, 10000], [10000, 20000], [20000, 35000], [500000, 1500000]].map(([a, b]) => `<button type="button" class="chip" style="background:var(--ground)" data-rng="${a}-${b}">${corto(a) === '—' ? 'Hasta' : corto(a) + ' a'} ${corto(b)}</button>`).join('')}</div>
+      <div class="chips" style="margin:12px 0 0;padding:0">${(F.tipo === 'renta' ? [[0, 10000], [10000, 20000], [20000, 35000]] : F.tipo === 'todo' ? [[0, 10000], [10000, 20000], [20000, 35000], [0, 1500000], [1500000, 3000000]] : [[0, 1000000], [1000000, 2500000], [2500000, 4000000]]).map(([a, b]) => `<button type="button" class="chip" style="background:var(--ground)" data-rng="${a}-${b}">${corto(a) === '—' ? 'Hasta' : corto(a) + ' a'} ${corto(b)}</button>`).join('')}</div>
     </div>
     <div class="fcard"><h2>Recámaras</h2>
       <div class="seg">${[0, 1, 2, 3, 4].map(n => `<button type="button" data-rec="${n}" aria-pressed="${F.rec === n}">${n ? n + '+' : 'Todas'}</button>`).join('')}</div>
@@ -222,30 +243,34 @@ async function viewDetail(id) {
   if (!p) { location.hash = '#/'; return; }
   const fotos = p.fotos || [];
   const src = p.link ? portal(p.link) : null;
-  const casa = p.tipo === 'casa';
+  const casa = p.tipo !== 'terreno', renta = p.tipo === 'renta';
   const stats = casa
     ? [['bed-double', p.recamaras, 'Recámaras'], ['bath', p.banos, 'Baños'], ['car', p.estacionamientos, 'Autos'], ['maximize', p.m2c && `${p.m2c}`, 'm² const.']]
+    .concat(renta ? [] : [['land-plot', p.m2t && p.m2t.toLocaleString('es-MX'), 'm² terreno']])
     : [['land-plot', p.m2t && p.m2t.toLocaleString('es-MX'), 'm² terreno'], ['ruler-dimension-line', p.m2t && p.precio && mxn(Math.round(p.precio / p.m2t)), 'por m²'], ['maximize', p.m2c, 'm² const.']];
-  const feats = casa ? [
+  const feats = (renta ? [
     p.mascotas && ['paw-print', MASC[p.mascotas], p.mascotas === 'no'],
     p.amueblada && ['sofa', AMUEB[p.amueblada], p.amueblada === 'no'],
-  ].filter(Boolean) : [];
+  ] : casa ? [
+    p.estreno && ['sparkles', ESTRENO[p.estreno], false],
+    p.credito && ['hand-coins', CREDITO[p.credito], p.credito === 'no'],
+  ] : []).filter(Boolean);
   const tel = p.contactoTel, wa = waLink(tel);
   const ini = (p.contactoNombre || '?').split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
   const hasLoc = p.lat != null && p.lng != null;
   app.innerHTML = `<article class="detail fade-in">
     <div class="gallery">
-      <div class="gtrack" id="gtrack">${fotos.length ? fotos.map((f, i) => `<img data-ph="${f}" alt="Foto ${i + 1} de ${fotos.length}" data-i="${i}">`).join('') : `<div class="noimg">${ic(casa ? 'house' : 'land-plot')}</div>`}</div>
+      <div class="gtrack" id="gtrack">${fotos.length ? fotos.map((f, i) => `<img data-ph="${f}" alt="Foto ${i + 1} de ${fotos.length}" data-i="${i}">`).join('') : `<div class="noimg">${ic(iconoTipo(p))}</div>`}</div>
       <div class="gtop"><a class="round" href="#/" aria-label="Regresar">${ic('arrow-left')}</a>
         <div class="r"><button class="round" id="share" aria-label="Compartir">${ic('share-2')}</button>
         <button class="round fav${p.fav ? ' fav-on' : ''}" data-fav="${p.id}" aria-label="${p.fav ? 'Quitar de favoritas' : 'Marcar favorita'}" aria-pressed="${!!p.fav}">${ic('heart')}</button></div></div>
       ${fotos.length > 1 ? `<div class="gdots">${fotos.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div>` : ''}
     </div>
     <header class="dhead">
-      <div class="badges"><span class="tag">${ic(casa ? 'house' : 'land-plot', 'sm')}${TIPOS[p.tipo]}</span>${p.fav ? `<span class="tag accent">${ic('heart', 'sm')}Favorita</span>` : ''}</div>
-      <h1>${esc(p.titulo || TIPOS[p.tipo])}</h1>
+      <div class="badges"><span class="tag">${ic(iconoTipo(p), 'sm')}${nombreTipo(p)}</span>${p.fav ? `<span class="tag accent">${ic('heart', 'sm')}Favorita</span>` : ''}</div>
+      <h1>${esc(p.titulo || nombreTipo(p))}</h1>
       <div class="ploc" style="margin-top:6px">${ic('map-pin', 'sm')}<span>${esc(lugar(p))}</span></div>
-      <div class="dprice">${p.precio ? mxn(p.precio) : 'Precio por confirmar'}${p.precio ? (casa ? '<small>al mes</small>' : '<small>precio total</small>') : ''}</div>
+      <div class="dprice">${p.precio ? mxn(p.precio) : 'Precio por confirmar'}${p.precio ? (renta ? '<small>al mes</small>' : '<small>precio de venta</small>') : ''}</div>
     </header>
     ${stats.some(s => s[1]) ? `<section class="sec"><div class="stats">${stats.filter(s => s[1]).map(([i, v, l]) => `<div class="stat">${ic(i)}<b>${esc(v)}</b><span>${l}</span></div>`).join('')}</div></section>` : ''}
     ${feats.length ? `<section class="sec"><h2>Características</h2><div class="feats">${feats.map(([i, t, no]) => `<span class="feat${no ? ' no' : ''}">${ic(i)}${esc(t)}</span>`).join('')}</div></section>` : ''}
@@ -279,7 +304,7 @@ async function viewDetail(id) {
     $$('[data-st]').forEach(x => x.setAttribute('aria-pressed', x === b)); toast(estatusTxt(p.estatus));
   });
   $('#share').onclick = async () => {
-    const txt = [p.titulo || TIPOS[p.tipo], p.precio ? mxn(p.precio) + (casa ? ' al mes' : '') : '', lugar(p), p.link || ''].filter(Boolean).join('\n');
+    const txt = [p.titulo || nombreTipo(p), p.precio ? mxn(p.precio) + (renta ? ' al mes' : '') : '', lugar(p), p.link || ''].filter(Boolean).join('\n');
     try { if (navigator.share) await navigator.share({ title: p.titulo, text: txt }); else { await navigator.clipboard.writeText(txt); toast('Copiado'); } } catch { }
   };
   if (hasLoc) {
@@ -347,7 +372,7 @@ async function compress(file) {
 async function viewForm(id) {
   const orig = id ? (props.find(x => x.id === id) || await db.getProp(id)) : null;
   if (id && !orig) { location.hash = '#/'; return; }
-  const p = orig ? structuredClone(orig) : { id: uid(), tipo: 'casa', estado: F.estado !== 'todos' ? F.estado : '', recamaras: 0, banos: 0, estacionamientos: 0, mascotas: '', amueblada: '', estatus: 'por-ver', fotos: [], createdAt: Date.now() };
+  const p = orig ? structuredClone(orig) : { id: uid(), tipo: F.tipo !== 'todo' ? F.tipo : 'renta', subtipo: F.sub !== 'todo' ? F.sub : 'casa', estado: F.estado !== 'todos' ? F.estado : '', recamaras: 0, banos: 0, estacionamientos: 0, mascotas: '', amueblada: '', estatus: 'por-ver', fotos: [], createdAt: Date.now() };
   const nuevas = new Map(); // id -> blob
   const quitadas = [];
   const sel = (n, opts) => `<div class="seg">${opts.map(([v, t]) => `<button type="button" data-k="${n}" data-v="${v}" aria-pressed="${p[n] === v}">${t}</button>`).join('')}</div>`;
@@ -356,11 +381,12 @@ async function viewForm(id) {
     <div class="formhead"><a class="round" href="${orig ? '#/p/' + p.id : '#/'}" aria-label="Cancelar">${ic('arrow-left')}</a><h1>${orig ? 'Editar ficha' : 'Nueva propiedad'}</h1></div>
     <form id="f" novalidate>
       <div class="fcard">
-        <div class="seg" style="margin-bottom:16px">${[['casa', 'Casa en renta', 'house'], ['terreno', 'Terreno en venta', 'land-plot']].map(([v, t, i]) => `<button type="button" data-k="tipo" data-v="${v}" aria-pressed="${p.tipo === v}">${ic(i, 'sm')}${t}</button>`).join('')}</div>
+        <label class="field"><span>¿Qué es?</span><div class="seg">${[['renta', 'En renta', 'key-round'], ['venta', 'En venta', 'tag'], ['terreno', 'Terreno', 'land-plot']].map(([v, t, i]) => `<button type="button" data-k="tipo" data-v="${v}" aria-pressed="${p.tipo === v}">${ic(i, 'sm')}${t}</button>`).join('')}</div></label>
+        <div class="field" id="subseg" ${p.tipo === 'terreno' ? 'hidden' : ''}><div class="seg">${[['casa', 'Casa', 'house'], ['depa', 'Departamento', 'building-2']].map(([v, t, i]) => `<button type="button" data-k="subtipo" data-v="${v}" aria-pressed="${p.subtipo === v}">${ic(i, 'sm')}${t}</button>`).join('')}</div></div>
         <label class="field"><span>Link del anuncio</span><input class="inp" name="link" type="url" inputmode="url" placeholder="Pega aquí el link de Inmuebles24, Facebook…" value="${esc(p.link || '')}"></label>
         <p class="hint" id="srcHint" ${p.link ? '' : 'hidden'}></p>
         <label class="field" style="margin-top:14px"><span>Nombre para reconocerla</span><input class="inp" name="titulo" placeholder="Ej. Casa con jardín en Juriquilla" value="${esc(p.titulo || '')}" maxlength="80"></label>
-        <label class="field"><span id="plabel">${p.tipo === 'casa' ? 'Renta mensual' : 'Precio de venta'}</span><div class="prefix"><i>$</i><input class="inp" name="precio" inputmode="numeric" placeholder="0" value="${p.precio ? p.precio.toLocaleString('es-MX') : ''}"></div></label>
+        <label class="field"><span id="plabel">${p.tipo === 'renta' ? 'Renta mensual' : 'Precio de venta'}</span><div class="prefix"><i>$</i><input class="inp" name="precio" inputmode="numeric" placeholder="0" value="${p.precio ? p.precio.toLocaleString('es-MX') : ''}"></div></label>
       </div>
       <div class="fcard"><h2>${ic('camera')}Fotos</h2>
         <div class="photos" id="photos"></div>
@@ -378,13 +404,19 @@ async function viewForm(id) {
           <button type="button" class="round" id="aqui" aria-label="Usar mi ubicación" style="width:50px;height:50px;box-shadow:none;background:var(--ground)">${ic('locate-fixed')}</button>
         </div>
       </div>
-      <div class="fcard" id="det-casa" ${p.tipo === 'casa' ? '' : 'hidden'}><h2>${ic('house')}La casa</h2>
+      <div class="fcard" id="det-casa" ${p.tipo !== 'terreno' ? '' : 'hidden'}><h2 id="dettitle">${ic(iconoTipo(p))}${p.subtipo === 'depa' ? 'El depa' : 'La casa'}</h2>
         <div class="steps">${step('recamaras', 'bed-double', 'Recámaras')}${step('banos', 'bath', 'Baños')}${step('estacionamientos', 'car', 'Autos')}</div>
-        <label class="field" style="margin-top:16px"><span>${ic('paw-print', 'sm')} ¿Aceptan mascotas?</span>${sel('mascotas', [['si', 'Sí'], ['no', 'No'], ['?', 'Preguntar']])}</label>
-        <label class="field"><span>¿Amueblada?</span>${sel('amueblada', [['si', 'Sí'], ['semi', 'Semi'], ['no', 'No']])}</label>
-        <label class="field"><span>m² de construcción</span><input class="inp" name="m2c" inputmode="numeric" placeholder="Opcional" value="${p.m2c || ''}"></label>
+        <div id="solo-renta" ${p.tipo === 'renta' ? '' : 'hidden'}>
+          <label class="field" style="margin-top:16px"><span>¿Aceptan mascotas?</span>${sel('mascotas', [['si', 'Sí'], ['no', 'No'], ['?', 'Preguntar']])}</label>
+          <label class="field"><span>¿Amueblada?</span>${sel('amueblada', [['si', 'Sí'], ['semi', 'Semi'], ['no', 'No']])}</label>
+        </div>
+        <div id="solo-venta" ${p.tipo === 'venta' ? '' : 'hidden'}>
+          <label class="field" style="margin-top:16px"><span>¿Nueva o usada?</span>${sel('estreno', [['nueva', 'A estrenar'], ['usada', 'Usada']])}</label>
+          <label class="field"><span>¿Aceptan crédito (Infonavit, bancario)?</span>${sel('credito', [['si', 'Sí'], ['no', 'No'], ['?', 'Preguntar']])}</label>
+        </div>
+        <label class="field" style="margin-top:16px"><span>m² de construcción</span><input class="inp" name="m2c" inputmode="numeric" placeholder="Opcional" value="${p.m2c || ''}"></label>
       </div>
-      <div class="fcard" id="det-terreno" ${p.tipo === 'terreno' ? '' : 'hidden'}><h2>${ic('land-plot')}El terreno</h2>
+      <div class="fcard" id="det-terreno" ${p.tipo === 'terreno' || (p.tipo === 'venta' && p.subtipo === 'casa') ? '' : 'hidden'}><h2>${ic('land-plot')}<span id="terrtitle">${p.tipo === 'terreno' ? 'El terreno' : 'Terreno de la casa'}</span></h2>
         <label class="field"><span>Superficie en m²</span><input class="inp" name="m2t" inputmode="numeric" placeholder="Ej. 300" value="${p.m2t || ''}"></label>
         <p class="hint" id="pm2"></p>
       </div>
@@ -405,13 +437,21 @@ async function viewForm(id) {
 
   // segmentos
   $$('[data-k]').forEach(b => b.onclick = () => {
-    const k = b.dataset.k; p[k] = p[k] === b.dataset.v && k !== 'tipo' ? '' : b.dataset.v;
+    const k = b.dataset.k; p[k] = p[k] === b.dataset.v && k !== 'tipo' && k !== 'subtipo' ? '' : b.dataset.v;
     $$(`[data-k="${k}"]`).forEach(x => x.setAttribute('aria-pressed', p[k] === x.dataset.v));
-    if (k === 'tipo') { $('#det-casa').hidden = p.tipo !== 'casa'; $('#det-terreno').hidden = p.tipo !== 'terreno'; $('#plabel').textContent = p.tipo === 'casa' ? 'Renta mensual' : 'Precio de venta'; }
+    if (k === 'tipo' || k === 'subtipo') {
+      if (p.tipo !== 'terreno' && !p.subtipo) p.subtipo = 'casa';
+      $('#subseg').hidden = $('#det-casa').hidden = p.tipo === 'terreno';
+      $('#solo-renta').hidden = p.tipo !== 'renta'; $('#solo-venta').hidden = p.tipo !== 'venta';
+      $('#det-terreno').hidden = !(p.tipo === 'terreno' || (p.tipo === 'venta' && p.subtipo === 'casa'));
+      $('#terrtitle').textContent = p.tipo === 'terreno' ? 'El terreno' : 'Terreno de la casa';
+      $('#dettitle').innerHTML = ic(iconoTipo(p)) + (p.subtipo === 'depa' ? 'El depa' : 'La casa');
+      $('#plabel').textContent = p.tipo === 'renta' ? 'Renta mensual' : 'Precio de venta';
+    }
   });
   $$('[data-step]').forEach(b => b.onclick = () => { const k = b.dataset.step; p[k] = Math.max(0, Math.min(20, (p[k] || 0) + +b.dataset.d)); $('#o-' + k).textContent = p[k]; });
   $$('input[inputmode=numeric]', f).forEach(i => i.addEventListener('input', () => { const n = num(i.value); i.value = n == null ? '' : n.toLocaleString('es-MX'); pm2(); }));
-  const pm2 = () => { const a = num(val('precio')), b = num(val('m2t')); $('#pm2').textContent = a && b ? `Sale a ${mxn(Math.round(a / b))} por m²` : ''; };
+  const pm2 = () => { const a = num(val('precio')), b = num(val('m2t')); $('#pm2').textContent = a && b && p.tipo === 'terreno' ? `Sale a ${mxn(Math.round(a / b))} por m²` : ''; };
   pm2();
   const srcHint = () => { const s = portal(val('link')); const h = $('#srcHint'); h.hidden = !s; h.className = 'hint ok'; h.innerHTML = s ? `${ic('check', 'sm')} Anuncio de ${esc(s)}` : ''; };
   f.elements.link.addEventListener('input', srcHint); srcHint();
@@ -472,7 +512,8 @@ async function viewForm(id) {
       m2c: num(val('m2c')), m2t: num(val('m2t')), contactoNombre: val('contactoNombre'), contactoTel: val('contactoTel'), notas: f.elements.notas.value.trim(),
       updatedAt: Date.now(),
     });
-    if (!p.titulo) p.titulo = p.tipo === 'casa' ? `Casa${p.ciudad ? ' en ' + p.ciudad : ''}` : `Terreno${p.ciudad ? ' en ' + p.ciudad : ''}`;
+    if (p.tipo === 'terreno') delete p.subtipo;
+    if (!p.titulo) p.titulo = `${p.tipo === 'terreno' ? 'Terreno' : p.subtipo === 'depa' ? 'Depa' : 'Casa'}${p.ciudad ? ' en ' + p.ciudad : ''}`;
     for (const [pid, blob] of nuevas) await db.putPhoto({ id: pid, prop: p.id, blob });
     for (const pid of quitadas) await db.delPhoto(pid);
     await db.queueDelete(quitadas.map(x => `fotos/${x}.jpg`));
