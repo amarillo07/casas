@@ -13,6 +13,8 @@ const nombreTipo = p => p.tipo === 'terreno' ? 'Terreno en venta' : `${p.subtipo
 const iconoTipo = p => p.tipo === 'terreno' ? 'land-plot' : p.subtipo === 'depa' ? 'building-2' : 'house';
 const CREDITO = { si: 'Acepta crédito', no: 'Solo contado', '?': 'Crédito: preguntar' };
 const ESTRENO = { nueva: 'A estrenar', usada: 'Usada' };
+const SITIOS = ['Inmuebles24', 'Vivanuncios', 'Lamudi', 'Mercado Libre', 'Facebook', 'Propiedades.com', 'Instagram', 'WhatsApp', 'En la calle', 'Recomendación'];
+const sitioDe = p => p.sitio || (p.link ? portal(p.link) : '');
 const ESTATUS = [['por-ver', 'Por ver'], ['contactada', 'Contactamos'], ['visitada', 'Ya la visitamos'], ['descartada', 'Descartada']];
 const estatusTxt = v => (ESTATUS.find(e => e[0] === v) || ESTATUS[0])[1];
 const MASC = { si: 'Acepta mascotas', no: 'Sin mascotas', '?': 'Mascotas: preguntar' };
@@ -61,7 +63,7 @@ function filtrar() {
     (F.estado === 'todos' || p.estado === F.estado) &&
     (F.tipo === 'todo' || p.tipo === F.tipo) &&
     (F.sub === 'todo' || p.tipo === 'terreno' || p.subtipo === F.sub) &&
-    (!q || [p.titulo, p.ciudad, p.estado, p.notas, p.contactoNombre].join(' ').toLowerCase().includes(q)) &&
+    (!q || [p.titulo, p.ciudad, p.estado, p.notas, p.contactoNombre, sitioDe(p)].join(' ').toLowerCase().includes(q)) &&
     (min == null || (p.precio || 0) >= min) &&
     (max == null || (p.precio || 0) <= max) &&
     (!F.rec || p.tipo === 'terreno' || (p.recamaras || 0) >= F.rec) &&
@@ -92,6 +94,7 @@ function specs(p) {
     if (p.m2t) s.push(['land-plot', `${p.m2t.toLocaleString('es-MX')} m²`]);
     if (p.m2t && p.precio) s.push(['ruler-dimension-line', `${mxn(Math.round(p.precio / p.m2t))}/m²`]);
   }
+  if (sitioDe(p)) s.push(['link-2', sitioDe(p)]);
   return s.map(([i, t]) => `<span class="spec">${ic(i)}${esc(t)}</span>`).join('');
 }
 function card(p) {
@@ -242,7 +245,7 @@ async function viewDetail(id) {
   const p = props.find(x => x.id === id) || await db.getProp(id);
   if (!p) { location.hash = '#/'; return; }
   const fotos = p.fotos || [];
-  const src = p.link ? portal(p.link) : null;
+  const src = sitioDe(p) || (p.link ? portal(p.link) : null);
   const casa = p.tipo !== 'terreno', renta = p.tipo === 'renta';
   const stats = casa
     ? [['bed-double', p.recamaras, 'Recámaras'], ['bath', p.banos, 'Baños'], ['car', p.estacionamientos, 'Autos'], ['maximize', p.m2c && `${p.m2c}`, 'm² const.']]
@@ -274,7 +277,7 @@ async function viewDetail(id) {
     </header>
     ${stats.some(s => s[1]) ? `<section class="sec"><div class="stats">${stats.filter(s => s[1]).map(([i, v, l]) => `<div class="stat">${ic(i)}<b>${esc(v)}</b><span>${l}</span></div>`).join('')}</div></section>` : ''}
     ${feats.length ? `<section class="sec"><h2>Características</h2><div class="feats">${feats.map(([i, t, no]) => `<span class="feat${no ? ' no' : ''}">${ic(i)}${esc(t)}</span>`).join('')}</div></section>` : ''}
-    ${p.link ? `<section class="sec"><h2>Anuncio</h2><a class="panel srclink" href="${esc(p.link)}" target="_blank" rel="noopener"><span class="fav-ico">${ic('link-2')}</span><span class="t"><b>Ver en ${esc(src)}</b><span>${esc(p.link)}</span></span>${ic('external-link')}</a></section>` : ''}
+    ${p.link || src ? `<section class="sec"><h2>Dónde la vimos</h2>${p.link ? `<a class="panel srclink" href="${esc(p.link)}" target="_blank" rel="noopener"><span class="fav-ico">${ic('link-2')}</span><span class="t"><b>${esc(src || 'Abrir anuncio')}</b><span>${esc(p.link)}</span></span>${ic('external-link')}</a>` : `<div class="panel srclink"><span class="fav-ico">${ic('map-pin')}</span><span class="t"><b>${esc(src)}</b><span>Sin link guardado</span></span></div>`}</section>` : ''}
     ${(p.contactoNombre || tel) ? `<section class="sec"><h2>Contacto</h2><div class="panel contact"><span class="avatar">${esc(ini)}</span><span class="who"><b>${esc(p.contactoNombre || 'Contacto')}</b><span>${esc(tel || 'Sin teléfono')}</span></span>
       ${tel ? `<a class="round" href="tel:${esc(tel.replace(/[^\d+]/g, ''))}" aria-label="Llamar">${ic('phone')}</a>` : ''}
       ${wa ? `<a class="round" href="${wa}" target="_blank" rel="noopener" aria-label="WhatsApp">${ic('message-circle')}</a>` : ''}</div></section>` : ''}
@@ -290,7 +293,7 @@ async function viewDetail(id) {
   </article>
   <div class="dock">
     <a class="btn ghost" href="#/editar/${p.id}" aria-label="Editar">${ic('pencil')}</a>
-    ${p.link ? `<a class="btn primary" href="${esc(p.link)}" target="_blank" rel="noopener">Ver anuncio en ${esc(src)}${ic('external-link', 'sm')}</a>`
+    ${p.link ? `<a class="btn primary" href="${esc(p.link)}" target="_blank" rel="noopener"><span class="ell">${src ? 'Abrir en ' + esc(src) : 'Abrir anuncio'}</span>${ic('external-link', 'sm')}</a>`
       : tel ? `<a class="btn primary" href="${wa || 'tel:' + tel}" target="_blank" rel="noopener">${ic('message-circle', 'sm')}Escribir al contacto</a>`
       : `<a class="btn primary" href="#/editar/${p.id}">${ic('pencil', 'sm')}Completar ficha</a>`}
   </div>`;
@@ -383,10 +386,14 @@ async function viewForm(id) {
       <div class="fcard">
         <label class="field"><span>¿Qué es?</span><div class="seg">${[['renta', 'En renta', 'key-round'], ['venta', 'En venta', 'tag'], ['terreno', 'Terreno', 'land-plot']].map(([v, t, i]) => `<button type="button" data-k="tipo" data-v="${v}" aria-pressed="${p.tipo === v}">${ic(i, 'sm')}${t}</button>`).join('')}</div></label>
         <div class="field" id="subseg" ${p.tipo === 'terreno' ? 'hidden' : ''}><div class="seg">${[['casa', 'Casa', 'house'], ['depa', 'Departamento', 'building-2']].map(([v, t, i]) => `<button type="button" data-k="subtipo" data-v="${v}" aria-pressed="${p.subtipo === v}">${ic(i, 'sm')}${t}</button>`).join('')}</div></div>
-        <label class="field"><span>Link del anuncio</span><input class="inp" name="link" type="url" inputmode="url" placeholder="Pega aquí el link de Inmuebles24, Facebook…" value="${esc(p.link || '')}"></label>
-        <p class="hint" id="srcHint" ${p.link ? '' : 'hidden'}></p>
-        <label class="field" style="margin-top:14px"><span>Nombre para reconocerla</span><input class="inp" name="titulo" placeholder="Ej. Casa con jardín en Juriquilla" value="${esc(p.titulo || '')}" maxlength="80"></label>
+        <label class="field"><span>Nombre para reconocerla</span><input class="inp" name="titulo" placeholder="Ej. Casa con jardín en Juriquilla" value="${esc(p.titulo || '')}" maxlength="80"></label>
         <label class="field"><span id="plabel">${p.tipo === 'renta' ? 'Renta mensual' : 'Precio de venta'}</span><div class="prefix"><i>$</i><input class="inp" name="precio" inputmode="numeric" placeholder="0" value="${p.precio ? p.precio.toLocaleString('es-MX') : ''}"></div></label>
+      </div>
+      <div class="fcard"><h2>${ic('link-2')}¿Dónde la vieron?</h2>
+        <div class="sitios" role="group" aria-label="Sitio">${SITIOS.map(x => `<button type="button" class="mini" data-sitio="${esc(x)}" aria-pressed="${sitioDe(p) === x}">${esc(x)}</button>`).join('')}</div>
+        <label class="field" style="margin-top:12px"><span>Otro sitio</span><input class="inp" name="sitio" placeholder="Ej. Casas y Terrenos, una inmobiliaria…" value="${esc(SITIOS.includes(sitioDe(p)) ? '' : sitioDe(p))}"></label>
+        <label class="field"><span>Link del anuncio</span><input class="inp" name="link" type="url" inputmode="url" placeholder="Pega aquí el link para abrirlo después" value="${esc(p.link || '')}"></label>
+        <p class="hint" id="srcHint" ${p.link ? '' : 'hidden'}></p>
       </div>
       <div class="fcard"><h2>${ic('camera')}Fotos</h2>
         <div class="photos" id="photos"></div>
@@ -453,7 +460,14 @@ async function viewForm(id) {
   $$('input[inputmode=numeric]', f).forEach(i => i.addEventListener('input', () => { const n = num(i.value); i.value = n == null ? '' : n.toLocaleString('es-MX'); pm2(); }));
   const pm2 = () => { const a = num(val('precio')), b = num(val('m2t')); $('#pm2').textContent = a && b && p.tipo === 'terreno' ? `Sale a ${mxn(Math.round(a / b))} por m²` : ''; };
   pm2();
-  const srcHint = () => { const s = portal(val('link')); const h = $('#srcHint'); h.hidden = !s; h.className = 'hint ok'; h.innerHTML = s ? `${ic('check', 'sm')} Anuncio de ${esc(s)}` : ''; };
+  let sitio = sitioDe(p);
+  const pintaSitio = () => { $$('[data-sitio]').forEach(x => x.setAttribute('aria-pressed', x.dataset.sitio === sitio)); };
+  $$('[data-sitio]').forEach(b => b.onclick = () => { sitio = sitio === b.dataset.sitio ? '' : b.dataset.sitio; f.elements.sitio.value = ''; pintaSitio(); });
+  f.elements.sitio.addEventListener('input', e => { sitio = e.target.value.trim(); pintaSitio(); });
+  const srcHint = () => {
+    const s = portal(val('link')); const h = $('#srcHint'); h.hidden = !s; h.className = 'hint ok'; h.innerHTML = s ? `${ic('check', 'sm')} Link de ${esc(s)}` : '';
+    if (s && !val('sitio') && (!sitio || SITIOS.includes(sitio))) { sitio = SITIOS.includes(s) ? s : sitio; if (!SITIOS.includes(s) && !sitio) { sitio = s; f.elements.sitio.value = s; } pintaSitio(); }
+  };
   f.elements.link.addEventListener('input', srcHint); srcHint();
   f.elements.link.addEventListener('change', () => { const c = coordsDe(val('link')); if (c) setPin(c, true); });
 
@@ -505,10 +519,10 @@ async function viewForm(id) {
 
   // guardar
   $('#save').onclick = async () => {
-    const ok = val('titulo') || val('link') || val('precio') || p.fotos.length;
+    const ok = val('titulo') || val('link') || sitio || val('precio') || p.fotos.length;
     if (!ok) { toast('Agrega al menos un nombre, link, precio o foto', 'info'); f.elements.titulo.focus(); return; }
     Object.assign(p, {
-      link: val('link'), titulo: val('titulo'), precio: num(val('precio')), estado: val('estado'), ciudad: val('ciudad'),
+      link: val('link'), sitio, titulo: val('titulo'), precio: num(val('precio')), estado: val('estado'), ciudad: val('ciudad'),
       m2c: num(val('m2c')), m2t: num(val('m2t')), contactoNombre: val('contactoNombre'), contactoTel: val('contactoTel'), notas: f.elements.notas.value.trim(),
       updatedAt: Date.now(),
     });
