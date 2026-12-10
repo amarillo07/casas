@@ -1,0 +1,17 @@
+{
+  "name": "Nido · Nuestra búsqueda",
+  "short_name": "Nido",
+  "description": "Casas en renta y terrenos en venta que vamos viendo.",
+  "lang": "es-MX",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#edeff1",
+  "theme_color": "#edeff1",
+  "icons": [
+    {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
